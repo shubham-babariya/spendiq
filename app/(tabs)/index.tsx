@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import Colors from "@/constants/colors";
 import { cardStorage, subscriptionStorage, cashbackStorage, Card, Subscription, expenseProfileStorage } from "@/lib/storage";
 import { formatINR } from "@/lib/calculators";
@@ -39,9 +39,11 @@ export default function DashboardScreen() {
     setHasProfile(!!ep);
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
