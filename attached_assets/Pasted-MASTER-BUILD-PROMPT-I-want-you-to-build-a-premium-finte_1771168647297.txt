@@ -1,0 +1,289 @@
+MASTER BUILD PROMPT
+
+I want you to build a premium fintech mobile application named SPENDIQ.
+
+This app must be built using:
+
+Flutter (frontend)
+
+Node.js + Express (backend)
+
+PostgreSQL database
+
+Firebase for authentication and notifications
+
+AI chatbot integration using OpenAI API
+
+Clean scalable architecture (MVC pattern)
+
+Production-ready secure code
+
+The app must look premium and minimal like CRED:
+
+Dark theme
+
+Matte black background
+
+White and silver typography
+
+Smooth animations
+
+Rounded UI cards
+
+Modern typography
+
+Micro-interactions
+
+CORE FEATURES
+1️⃣ Smart Card Optimization Engine
+
+User can:
+
+Add credit cards (name, bank, reward %, category benefits)
+
+Add debit cards
+
+Add wallets
+
+Create a rule engine that:
+
+Matches merchant category with best reward card
+
+Calculates expected cashback
+
+Shows ranking of best card
+
+Displays effective discount %
+
+Include:
+
+Preloaded Indian card reward rules
+
+Editable card rules
+
+Category tagging system
+
+2️⃣ Subscription Intelligence System
+
+User can:
+
+Add subscriptions manually
+
+Choose billing frequency (monthly/yearly)
+
+Set reminder notifications
+
+System must:
+
+Compare monthly vs yearly cost
+
+Suggest cheaper alternative plans
+
+Suggest telecom bundles if available
+
+Detect duplicate subscriptions
+
+Show unused subscription alerts
+
+3️⃣ Cashback Wallet + Smart Allocation
+
+User can:
+
+Log cashback earned
+
+System must:
+
+Track total cashback
+
+Show growth analytics
+
+When cashback > ₹5,000:
+Suggest:
+
+Emergency fund allocation
+
+Low-risk ETF simulation
+
+SIP simulation
+
+Liquid fund simulation
+
+This must be suggestion only, no transaction execution.
+
+4️⃣ IPO Intelligence Dashboard
+
+Create section that:
+
+Displays IPO name
+
+GMP (manual API-ready structure)
+
+Subscription ratio
+
+Listing probability indicator (based on logic formula)
+
+Do NOT provide direct investment advice.
+Only show educational metrics.
+
+5️⃣ Advanced Financial Calculators
+
+Create dynamic calculators:
+
+EMI Calculator
+
+SIP Future Value Calculator
+
+SWP Calculator
+
+Lump Sum Investment Calculator
+
+Credit Card Interest Calculator
+
+Include:
+
+Graph visualization
+
+Real-time slider inputs
+
+Amortization schedule table
+
+6️⃣ AI Financial Assistant Chatbot
+
+Integrate OpenAI API.
+
+Chatbot must:
+
+Answer financial questions
+
+Suggest best card based on user data
+
+Explain subscription optimization
+
+Calculate SIP returns conversationally
+
+Provide financial education
+
+Use contextual memory
+
+Chatbot UI:
+
+Floating assistant button
+
+Premium dark chat bubbles
+
+Typing animation
+
+7️⃣ Spending Behavior Insights
+
+Create AI analytics that:
+
+Categorizes spending
+
+Detects overspending patterns
+
+Suggests optimization
+
+Shows monthly financial score
+
+Shows “Financial IQ Score”
+
+8️⃣ User Profile Dashboard
+
+Include:
+
+Financial summary
+
+Active subscriptions
+
+Total cashback earned
+
+Monthly savings potential
+
+Emergency fund progress tracker
+
+SECURITY REQUIREMENTS
+
+JWT authentication
+
+Secure token storage
+
+Input validation
+
+SQL injection protection
+
+Environment variables for API keys
+
+Data encryption at rest
+
+Role-based access control
+
+DATABASE STRUCTURE
+
+Create tables:
+
+Users
+Cards
+Subscriptions
+Cashback
+SpendingLogs
+CalculatorsHistory
+IPOData
+ChatHistory
+
+Use relational integrity and indexing.
+
+UI STRUCTURE
+
+Bottom Navigation:
+
+Dashboard
+
+Optimize
+
+Subscriptions
+
+Calculators
+
+IPO
+
+Profile
+
+Floating AI Chat Button globally visible.
+
+ADDITIONAL REQUIREMENTS
+
+Clean scalable folder structure
+
+Separate AI service layer
+
+Config file for reward rules
+
+Admin panel (basic)
+
+Error handling middleware
+
+Production-ready environment configuration
+
+Comments explaining logic
+
+Modular code
+
+Generate:
+
+Complete Flutter frontend code
+
+Complete Node.js backend
+
+Database schema SQL
+
+API routes
+
+Sample reward rule logic
+
+AI chatbot integration example
+
+Deployment instructions
+
+README documentation
+
+Code must be production quality, structured, and scalable.
