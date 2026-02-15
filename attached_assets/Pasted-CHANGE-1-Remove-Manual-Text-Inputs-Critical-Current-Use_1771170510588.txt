@@ -1,0 +1,207 @@
+CHANGE 1: Remove Manual Text Inputs (Critical)
+❌ Current:
+
+User types:
+
+Subscription name
+
+Card name
+
+Bank
+
+Reward %
+
+✅ Replace With:
+
+Database-driven selection UI
+
+✳ For Subscription Tab – Change This:
+REMOVE:
+
+“Subscription Name” input field
+
+“Amount” manual entry
+
+ADD:
+
+Search bar: “Search subscription”
+
+Preloaded list:
+
+Netflix
+
+Prime Video
+
+SonyLIV
+
+Spotify
+
+Hotstar
+
+Apple Music
+
+Cloud services
+
+After selecting provider → show real plans
+
+₹149
+
+₹199
+
+₹499
+
+₹649
+
+Auto-fill billing cycle & price
+
+User only taps. No typing.
+
+🔴 CHANGE 2: Optimize Tab Logic
+❌ Current:
+
+User must add card manually.
+
+✅ Change Flow:
+
+When user opens Optimize:
+
+Step 1:
+
+“Do you have any cards?”
+
+Buttons:
+
+Yes, I have cards
+
+No, suggest me one
+
+If YES:
+
+Show:
+
+Select Bank:
+
+HDFC
+
+ICICI
+
+Axis
+
+SBI
+
+Kotak
+
+Amex
+
+Then show actual cards under that bank.
+
+When user selects card:
+→ Auto-fill reward %
+→ Auto-fill category benefits
+→ Auto-fill cashback cap
+
+NO manual reward input.
+
+If NO:
+
+Ask:
+“What are your top monthly expenses?”
+
+Selectable chips:
+
+Fuel
+
+Groceries
+
+OTT
+
+Dining
+
+Travel
+
+Utilities
+
+Online Shopping
+
+Then show:
+
+“Based on your profile, these are best 3 cards”
+
+🔴 CHANGE 3: Add Reward Simulation Panel
+
+In Optimize tab, add section:
+
+Best Card For This Spend
+
+Show:
+
+Card A → 5% → ₹120 cashback
+
+Card B → 2% → ₹48 cashback
+
+Highlight best option.
+
+🔴 CHANGE 4: Add Auto-Suggestion Banner
+
+On Dashboard add:
+
+Smart Alert Section:
+
+“Use HDFC Millennia for Netflix”
+
+“Switch to yearly plan and save ₹240”
+
+“Your cashback cap almost reached”
+
+🔴 CHANGE 5: Subscription Optimization
+
+After adding Netflix:
+
+Add:
+
+“Compare yearly vs monthly”
+
+“Check bundle alternatives”
+
+“Check cheaper partner offers”
+
+🔴 CHANGE 6: Improve Financial IQ Logic
+
+Right now it shows 60.
+
+Make it based on:
+
+Card optimization %
+
+Subscription waste %
+
+Missed cashback
+
+Diversification score
+
+So IQ becomes dynamic.
+
+🔴 CHANGE 7: Add Expense Profiling (First Time Setup)
+
+When user installs app:
+
+Ask:
+“What do you spend most on?”
+
+This allows:
+
+Card suggestions
+
+Reward estimation
+
+Better IQ calculation
+
+🔴 CHANGE 8: Add Notification Engine (Later but Important)
+
+Cashback cap reached
+
+New better card available
+
+IPO oversubscribed
+
+Subscription price changed
