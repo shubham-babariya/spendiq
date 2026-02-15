@@ -5,6 +5,8 @@ const KEYS = {
   SUBSCRIPTIONS: "spendiq_subscriptions",
   CASHBACK: "spendiq_cashback",
   SPENDING: "spendiq_spending",
+  EXPENSE_PROFILE: "spendiq_expense_profile",
+  SETUP_DONE: "spendiq_setup_done",
 };
 
 export interface Card {
@@ -132,6 +134,43 @@ export const spendingStorage = {
     logs.push(newLog);
     await setItems(KEYS.SPENDING, logs);
     return newLog;
+  },
+};
+
+export interface ExpenseProfile {
+  categories: string[];
+  monthlyBudget?: number;
+  updatedAt: string;
+}
+
+export const expenseProfileStorage = {
+  get: async (): Promise<ExpenseProfile | null> => {
+    try {
+      const data = await AsyncStorage.getItem(KEYS.EXPENSE_PROFILE);
+      return data ? JSON.parse(data) : null;
+    } catch {
+      return null;
+    }
+  },
+  set: async (profile: ExpenseProfile) => {
+    await AsyncStorage.setItem(KEYS.EXPENSE_PROFILE, JSON.stringify(profile));
+  },
+};
+
+export const setupStorage = {
+  isDone: async (): Promise<boolean> => {
+    try {
+      const val = await AsyncStorage.getItem(KEYS.SETUP_DONE);
+      return val === "true";
+    } catch {
+      return false;
+    }
+  },
+  markDone: async () => {
+    await AsyncStorage.setItem(KEYS.SETUP_DONE, "true");
+  },
+  reset: async () => {
+    await AsyncStorage.setItem(KEYS.SETUP_DONE, "false");
   },
 };
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   StyleSheet,
   Text,
@@ -9,7 +9,6 @@ import {
   Modal,
   Platform,
   RefreshControl,
-  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,18 +16,15 @@ import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { subscriptionStorage, Subscription } from "@/lib/storage";
+import { PRELOADED_SUBSCRIPTIONS, PreloadedSubscription, SubscriptionPlan } from "@/lib/preloaded-data";
 import { formatINR } from "@/lib/calculators";
 
-const SUB_CATEGORIES = ["Streaming", "Music", "Cloud", "Productivity", "Fitness", "News", "Gaming", "Telecom", "Finance", "Other"] as const;
-
-const SUB_ICONS: Record<string, string> = {
+const CATEGORY_ICONS: Record<string, string> = {
   Streaming: "tv-outline",
   Music: "musical-notes-outline",
   Cloud: "cloud-outline",
   Productivity: "briefcase-outline",
   Fitness: "barbell-outline",
-  News: "newspaper-outline",
-  Gaming: "game-controller-outline",
   Telecom: "phone-portrait-outline",
   Finance: "cash-outline",
   Other: "ellipsis-horizontal-outline",
@@ -37,7 +33,7 @@ const SUB_ICONS: Record<string, string> = {
 export default function SubscriptionsScreen() {
   const insets = useSafeAreaInsets();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [showAddSub, setShowAddSub] = useState(false);
+  const [showAddFlow, setShowAddFlow] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadSubs = useCallback(async () => {
@@ -59,8 +55,8 @@ export default function SubscriptionsScreen() {
   const totalMonthly = activeSubs.reduce((sum, s) => sum + (s.frequency === "yearly" ? s.amount / 12 : s.amount), 0);
   const totalYearly = activeSubs.reduce((sum, s) => sum + (s.frequency === "yearly" ? s.amount : s.amount * 12), 0);
 
-  const duplicates = findDuplicates(activeSubs);
-  const yearlyVsMonthly = activeSubs.filter((s) => s.frequency === "monthly" && s.amount > 99);
+  const duplicates = findDuplicateCategories(activeSubs);
+  const yearlyVsMonthly = activeSubs.filter((s) => s.frequency === "monthly" && s.amount >= 149);
 
   const handleDelete = async (id: string) => {
     await subscriptionStorage.remove(id);
@@ -111,7 +107,7 @@ export default function SubscriptionsScreen() {
               <Text style={styles.alertTitle}>Duplicate Detected</Text>
             </View>
             <Text style={styles.alertText}>
-              You have similar subscriptions in the same category: {duplicates.join(", ")}. Consider consolidating.
+              Multiple subscriptions in: {duplicates.join(", ")}. Consider consolidating.
             </Text>
           </Animated.View>
         )}
@@ -123,7 +119,7 @@ export default function SubscriptionsScreen() {
               <Text style={styles.tipTitle}>Savings Tip</Text>
             </View>
             <Text style={styles.alertText}>
-              {yearlyVsMonthly.length} subscription{yearlyVsMonthly.length > 1 ? "s" : ""} could save up to 20% by switching to yearly billing.
+              {yearlyVsMonthly.length} subscription{yearlyVsMonthly.length > 1 ? "s" : ""} could save up to 20% with yearly billing.
             </Text>
           </Animated.View>
         )}
@@ -137,6 +133,31 @@ export default function SubscriptionsScreen() {
               </Animated.View>
             ))}
           </View>
+        )}
+
+        {activeSubs.length > 0 && (
+          <Animated.View entering={FadeInDown.duration(400)} style={styles.optimizationCard}>
+            <View style={styles.alertHeader}>
+              <Ionicons name="analytics" size={18} color={Colors.dark.accentPurple} />
+              <Text style={[styles.alertTitle, { color: Colors.dark.accentPurple }]}>Optimization</Text>
+            </View>
+            {activeSubs.some((s) => s.frequency === "monthly") && (
+              <View style={styles.optItem}>
+                <Ionicons name="swap-horizontal" size={16} color={Colors.dark.textSecondary} />
+                <Text style={styles.optText}>Compare yearly vs monthly plans to save more</Text>
+              </View>
+            )}
+            {activeSubs.filter((s) => s.category === "Streaming").length >= 2 && (
+              <View style={styles.optItem}>
+                <Ionicons name="git-merge" size={16} color={Colors.dark.textSecondary} />
+                <Text style={styles.optText}>Check bundle alternatives for streaming services</Text>
+              </View>
+            )}
+            <View style={styles.optItem}>
+              <Ionicons name="pricetag" size={16} color={Colors.dark.textSecondary} />
+              <Text style={styles.optText}>Check cheaper partner offers through credit cards</Text>
+            </View>
+          </Animated.View>
         )}
 
         {subscriptions.filter((s) => !s.active).length > 0 && (
@@ -154,14 +175,14 @@ export default function SubscriptionsScreen() {
               <Ionicons name="repeat-outline" size={48} color={Colors.dark.textMuted} />
             </View>
             <Text style={styles.emptyTitle}>No subscriptions tracked</Text>
-            <Text style={styles.emptyText}>Add your subscriptions to start saving</Text>
+            <Text style={styles.emptyText}>Tap below to add from our preloaded list</Text>
           </Animated.View>
         )}
 
         <Pressable
           style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
           onPress={() => {
-            setShowAddSub(true);
+            setShowAddFlow(true);
             if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           }}
         >
@@ -170,12 +191,14 @@ export default function SubscriptionsScreen() {
         </Pressable>
       </ScrollView>
 
-      <AddSubModal
-        visible={showAddSub}
-        onClose={() => setShowAddSub(false)}
+      <AddSubFlow
+        visible={showAddFlow}
+        onClose={() => setShowAddFlow(false)}
+        existingSubs={subscriptions}
         onAdd={async (sub) => {
           await subscriptionStorage.add(sub);
-          setShowAddSub(false);
+          setShowAddFlow(false);
+          if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           loadSubs();
         }}
       />
@@ -184,7 +207,7 @@ export default function SubscriptionsScreen() {
 }
 
 function SubscriptionItem({ sub, onDelete, onToggle }: { sub: Subscription; onDelete: () => void; onToggle: () => void }) {
-  const iconName = SUB_ICONS[sub.category] || "ellipsis-horizontal-outline";
+  const iconName = CATEGORY_ICONS[sub.category] || "ellipsis-horizontal-outline";
   return (
     <View style={[styles.subItem, !sub.active && styles.subItemInactive]}>
       <View style={styles.subItemLeft}>
@@ -193,7 +216,7 @@ function SubscriptionItem({ sub, onDelete, onToggle }: { sub: Subscription; onDe
         </View>
         <View style={styles.subInfo}>
           <Text style={[styles.subName, !sub.active && styles.subNameInactive]}>{sub.name}</Text>
-          <Text style={styles.subMeta}>{sub.category} - {sub.frequency}</Text>
+          <Text style={styles.subMeta}>{sub.category} {sub.frequency === "yearly" ? "/ yearly" : "/ monthly"}</Text>
         </View>
       </View>
       <View style={styles.subItemRight}>
@@ -211,21 +234,71 @@ function SubscriptionItem({ sub, onDelete, onToggle }: { sub: Subscription; onDe
   );
 }
 
-function AddSubModal({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (sub: Omit<Subscription, "id">) => void }) {
+function AddSubFlow({
+  visible,
+  onClose,
+  existingSubs,
+  onAdd,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  existingSubs: Subscription[];
+  onAdd: (sub: Omit<Subscription, "id">) => void;
+}) {
   const insets = useSafeAreaInsets();
-  const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
-  const [frequency, setFrequency] = useState<"monthly" | "yearly">("monthly");
-  const [category, setCategory] = useState("Streaming");
+  const [step, setStep] = useState<"search" | "plan">("search");
+  const [search, setSearch] = useState("");
+  const [selectedSub, setSelectedSub] = useState<PreloadedSubscription | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
-  const handleAdd = () => {
-    if (!name || !amount) {
-      Alert.alert("Missing Info", "Please fill in name and amount");
-      return;
+  const categories = useMemo(() => {
+    const cats = [...new Set(PRELOADED_SUBSCRIPTIONS.map((s) => s.category))];
+    return cats;
+  }, []);
+
+  const filtered = useMemo(() => {
+    let list = PRELOADED_SUBSCRIPTIONS;
+    if (selectedCategory) list = list.filter((s) => s.category === selectedCategory);
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter((s) => s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q));
     }
-    onAdd({ name, amount: parseFloat(amount), frequency, category, nextBilling: new Date().toISOString(), active: true });
-    setName("");
-    setAmount("");
+    return list;
+  }, [search, selectedCategory]);
+
+  const alreadyAdded = useMemo(() => {
+    return new Set(existingSubs.map((s) => s.name.toLowerCase()));
+  }, [existingSubs]);
+
+  const handleSelectSub = (sub: PreloadedSubscription) => {
+    setSelectedSub(sub);
+    setStep("plan");
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const handleSelectPlan = (plan: SubscriptionPlan) => {
+    if (!selectedSub) return;
+    onAdd({
+      name: selectedSub.name,
+      amount: plan.amount,
+      frequency: plan.frequency,
+      category: selectedSub.category,
+      nextBilling: new Date().toISOString(),
+      active: true,
+    });
+    resetState();
+  };
+
+  const resetState = () => {
+    setStep("search");
+    setSearch("");
+    setSelectedSub(null);
+    setSelectedCategory(null);
+  };
+
+  const handleClose = () => {
+    resetState();
+    onClose();
   };
 
   return (
@@ -233,45 +306,170 @@ function AddSubModal({ visible, onClose, onAdd }: { visible: boolean; onClose: (
       <View style={styles.modalOverlay}>
         <View style={[styles.modalContent, { paddingBottom: insets.bottom + 20 }]}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Add Subscription</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <Ionicons name="close" size={24} color={Colors.dark.text} />
+            <Pressable
+              onPress={() => {
+                if (step === "plan") {
+                  setStep("search");
+                  setSelectedSub(null);
+                } else {
+                  handleClose();
+                }
+              }}
+              hitSlop={10}
+            >
+              <Ionicons name={step === "plan" ? "arrow-back" : "close"} size={24} color={Colors.dark.text} />
             </Pressable>
+            <Text style={styles.modalTitle}>
+              {step === "search" ? "Add Subscription" : selectedSub?.name || "Select Plan"}
+            </Text>
+            <View style={{ width: 24 }} />
           </View>
 
-          <TextInput style={styles.input} placeholder="Subscription Name" placeholderTextColor={Colors.dark.textMuted} value={name} onChangeText={setName} />
-          <TextInput style={styles.input} placeholder="Amount" placeholderTextColor={Colors.dark.textMuted} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+          {step === "search" && (
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.searchBox}>
+                <Ionicons name="search" size={18} color={Colors.dark.textMuted} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Search subscription..."
+                  placeholderTextColor={Colors.dark.textMuted}
+                  value={search}
+                  onChangeText={setSearch}
+                  autoCorrect={false}
+                />
+                {search.length > 0 && (
+                  <Pressable onPress={() => setSearch("")} hitSlop={10}>
+                    <Ionicons name="close-circle" size={18} color={Colors.dark.textMuted} />
+                  </Pressable>
+                )}
+              </View>
 
-          <Text style={styles.inputLabel}>Billing Frequency</Text>
-          <View style={styles.freqRow}>
-            {(["monthly", "yearly"] as const).map((f) => (
-              <Pressable key={f} onPress={() => setFrequency(f)} style={[styles.freqChip, frequency === f && styles.freqChipActive]}>
-                <Text style={[styles.freqChipText, frequency === f && styles.freqChipTextActive]}>
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catFilterRow}>
+                <Pressable
+                  onPress={() => setSelectedCategory(null)}
+                  style={[styles.catFilterChip, !selectedCategory && styles.catFilterChipActive]}
+                >
+                  <Text style={[styles.catFilterText, !selectedCategory && styles.catFilterTextActive]}>All</Text>
+                </Pressable>
+                {categories.map((cat) => (
+                  <Pressable
+                    key={cat}
+                    onPress={() => setSelectedCategory(selectedCategory === cat ? null : cat)}
+                    style={[styles.catFilterChip, selectedCategory === cat && styles.catFilterChipActive]}
+                  >
+                    <Text style={[styles.catFilterText, selectedCategory === cat && styles.catFilterTextActive]}>{cat}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
 
-          <Text style={styles.inputLabel}>Category</Text>
-          <View style={styles.categoriesWrap}>
-            {SUB_CATEGORIES.map((cat) => (
-              <Pressable key={cat} onPress={() => setCategory(cat)} style={[styles.catChip, category === cat && styles.catChipActive]}>
-                <Text style={[styles.catChipText, category === cat && styles.catChipTextActive]}>{cat}</Text>
-              </Pressable>
-            ))}
-          </View>
+              {filtered.map((sub) => {
+                const added = alreadyAdded.has(sub.name.toLowerCase());
+                return (
+                  <Pressable
+                    key={sub.id}
+                    onPress={() => !added && handleSelectSub(sub)}
+                    style={({ pressed }) => [styles.subSelectItem, pressed && !added && styles.pressed, added && { opacity: 0.4 }]}
+                    disabled={added}
+                  >
+                    <View style={styles.subSelectLeft}>
+                      <View style={styles.subSelectIcon}>
+                        <Ionicons name={(sub.icon || "cube-outline") as any} size={22} color={Colors.dark.accentBlue} />
+                      </View>
+                      <View>
+                        <Text style={styles.subSelectName}>{sub.name}</Text>
+                        <Text style={styles.subSelectMeta}>
+                          {sub.category} {added ? "- Already added" : `- ${sub.plans.length} plans`}
+                        </Text>
+                      </View>
+                    </View>
+                    {!added && <Ionicons name="chevron-forward" size={18} color={Colors.dark.textMuted} />}
+                    {added && <Ionicons name="checkmark-circle" size={18} color={Colors.dark.accentGreen} />}
+                  </Pressable>
+                );
+              })}
 
-          <Pressable style={({ pressed }) => [styles.submitBtn, pressed && styles.pressed]} onPress={handleAdd}>
-            <Text style={styles.submitBtnText}>Add Subscription</Text>
-          </Pressable>
+              {filtered.length === 0 && (
+                <View style={styles.noResults}>
+                  <Ionicons name="search-outline" size={32} color={Colors.dark.textMuted} />
+                  <Text style={styles.noResultsText}>No subscriptions found</Text>
+                </View>
+              )}
+            </ScrollView>
+          )}
+
+          {step === "plan" && selectedSub && (
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.planHeader}>
+                <View style={styles.planHeaderIcon}>
+                  <Ionicons name={(selectedSub.icon || "cube-outline") as any} size={32} color={Colors.dark.accentBlue} />
+                </View>
+                <Text style={styles.planHeaderName}>{selectedSub.name}</Text>
+                <Text style={styles.planHeaderCat}>{selectedSub.category}</Text>
+              </View>
+
+              <Text style={styles.planSectionTitle}>Choose a Plan</Text>
+
+              {selectedSub.plans.map((plan) => {
+                const isYearly = plan.frequency === "yearly";
+                const monthlyEquiv = isYearly ? Math.round(plan.amount / 12) : plan.amount;
+                return (
+                  <Pressable
+                    key={plan.id}
+                    onPress={() => handleSelectPlan(plan)}
+                    style={({ pressed }) => [styles.planItem, pressed && styles.pressed]}
+                  >
+                    <View style={styles.planItemLeft}>
+                      <Text style={styles.planName}>{plan.name}</Text>
+                      {plan.description && <Text style={styles.planDesc}>{plan.description}</Text>}
+                    </View>
+                    <View style={styles.planItemRight}>
+                      <Text style={styles.planPrice}>{formatINR(plan.amount)}</Text>
+                      <Text style={styles.planFreq}>
+                        {isYearly ? `/yr (~${formatINR(monthlyEquiv)}/mo)` : "/mo"}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+
+              {selectedSub.plans.some((p) => p.frequency === "monthly") && selectedSub.plans.some((p) => p.frequency === "yearly") && (
+                <View style={styles.comparisonCard}>
+                  <View style={styles.alertHeader}>
+                    <Ionicons name="bulb" size={16} color={Colors.dark.accentGold} />
+                    <Text style={[styles.tipTitle, { fontSize: 13 }]}>Yearly vs Monthly</Text>
+                  </View>
+                  <ComparisonInfo plans={selectedSub.plans} />
+                </View>
+              )}
+            </ScrollView>
+          )}
         </View>
       </View>
     </Modal>
   );
 }
 
-function findDuplicates(subs: Subscription[]): string[] {
+function ComparisonInfo({ plans }: { plans: SubscriptionPlan[] }) {
+  const monthlyPlans = plans.filter((p) => p.frequency === "monthly");
+  const yearlyPlans = plans.filter((p) => p.frequency === "yearly");
+  if (monthlyPlans.length === 0 || yearlyPlans.length === 0) return null;
+
+  const cheapestMonthly = monthlyPlans.sort((a, b) => a.amount - b.amount)[0];
+  const cheapestYearly = yearlyPlans.sort((a, b) => a.amount - b.amount)[0];
+  const monthlyTotal = cheapestMonthly.amount * 12;
+  const savings = monthlyTotal - cheapestYearly.amount;
+  const savingsPercent = Math.round((savings / monthlyTotal) * 100);
+
+  if (savings <= 0) return null;
+
+  return (
+    <Text style={styles.alertText}>
+      Switching from monthly ({formatINR(cheapestMonthly.amount)}/mo = {formatINR(monthlyTotal)}/yr) to yearly ({formatINR(cheapestYearly.amount)}/yr) saves {formatINR(savings)} ({savingsPercent}% off)
+    </Text>
+  );
+}
+
+function findDuplicateCategories(subs: Subscription[]): string[] {
   const categoryGroups: Record<string, string[]> = {};
   subs.forEach((s) => {
     if (!categoryGroups[s.category]) categoryGroups[s.category] = [];
@@ -297,6 +495,9 @@ const styles = StyleSheet.create({
   alertText: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textSecondary, lineHeight: 20 },
   tipCard: { backgroundColor: Colors.dark.card, borderRadius: 14, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: Colors.dark.accentGold + "30" },
   tipTitle: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.dark.accentGold },
+  optimizationCard: { backgroundColor: Colors.dark.card, borderRadius: 14, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: Colors.dark.accentPurple + "30" },
+  optItem: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8 },
+  optText: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textSecondary, flex: 1 },
   section: { marginBottom: 20 },
   sectionTitle: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: Colors.dark.text, marginBottom: 12 },
   subItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: Colors.dark.card, borderRadius: 14, padding: 16, marginBottom: 8, borderWidth: 1, borderColor: Colors.dark.cardBorder },
@@ -318,21 +519,34 @@ const styles = StyleSheet.create({
   addButtonText: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.background },
   pressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end" },
-  modalContent: { backgroundColor: Colors.dark.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: "85%" },
+  modalContent: { backgroundColor: Colors.dark.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: "90%" },
   modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
-  modalTitle: { fontFamily: "Inter_700Bold", fontSize: 22, color: Colors.dark.text },
-  input: { fontFamily: "Inter_400Regular", fontSize: 16, color: Colors.dark.text, backgroundColor: Colors.dark.card, borderRadius: 12, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: Colors.dark.cardBorder },
-  inputLabel: { fontFamily: "Inter_500Medium", fontSize: 14, color: Colors.dark.textSecondary, marginBottom: 8, marginTop: 4 },
-  freqRow: { flexDirection: "row", gap: 8, marginBottom: 16 },
-  freqChip: { flex: 1, paddingVertical: 10, borderRadius: 10, backgroundColor: Colors.dark.card, alignItems: "center", borderWidth: 1, borderColor: Colors.dark.cardBorder },
-  freqChipActive: { backgroundColor: Colors.dark.text, borderColor: Colors.dark.text },
-  freqChipText: { fontFamily: "Inter_500Medium", fontSize: 14, color: Colors.dark.textSecondary },
-  freqChipTextActive: { color: Colors.dark.background },
-  categoriesWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 20 },
-  catChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: Colors.dark.card, borderWidth: 1, borderColor: Colors.dark.cardBorder },
-  catChipActive: { backgroundColor: Colors.dark.accentBlue + "20", borderColor: Colors.dark.accentBlue },
-  catChipText: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textMuted },
-  catChipTextActive: { color: Colors.dark.accentBlue },
-  submitBtn: { backgroundColor: Colors.dark.text, borderRadius: 14, paddingVertical: 16, alignItems: "center", marginTop: 8 },
-  submitBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: Colors.dark.background },
+  modalTitle: { fontFamily: "Inter_700Bold", fontSize: 20, color: Colors.dark.text, flex: 1, textAlign: "center" },
+  searchBox: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.dark.card, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 16, gap: 10, borderWidth: 1, borderColor: Colors.dark.cardBorder },
+  searchInput: { flex: 1, fontFamily: "Inter_400Regular", fontSize: 15, color: Colors.dark.text, padding: 0 },
+  catFilterRow: { gap: 8, marginBottom: 16 },
+  catFilterChip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.dark.card, borderWidth: 1, borderColor: Colors.dark.cardBorder },
+  catFilterChipActive: { backgroundColor: Colors.dark.accentBlue + "20", borderColor: Colors.dark.accentBlue },
+  catFilterText: { fontFamily: "Inter_500Medium", fontSize: 12, color: Colors.dark.textMuted },
+  catFilterTextActive: { color: Colors.dark.accentBlue },
+  subSelectItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: Colors.dark.card, borderRadius: 12, padding: 14, marginBottom: 8, borderWidth: 1, borderColor: Colors.dark.cardBorder },
+  subSelectLeft: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
+  subSelectIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Colors.dark.accentBlue + "12", justifyContent: "center", alignItems: "center" },
+  subSelectName: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.text },
+  subSelectMeta: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textMuted, marginTop: 2 },
+  noResults: { alignItems: "center", paddingVertical: 40, gap: 10 },
+  noResultsText: { fontFamily: "Inter_400Regular", fontSize: 14, color: Colors.dark.textMuted },
+  planHeader: { alignItems: "center", marginBottom: 24 },
+  planHeaderIcon: { width: 64, height: 64, borderRadius: 20, backgroundColor: Colors.dark.accentBlue + "12", justifyContent: "center", alignItems: "center", marginBottom: 12 },
+  planHeaderName: { fontFamily: "Inter_700Bold", fontSize: 22, color: Colors.dark.text },
+  planHeaderCat: { fontFamily: "Inter_400Regular", fontSize: 14, color: Colors.dark.textMuted, marginTop: 4 },
+  planSectionTitle: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: Colors.dark.text, marginBottom: 12 },
+  planItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: Colors.dark.card, borderRadius: 14, padding: 16, marginBottom: 8, borderWidth: 1, borderColor: Colors.dark.cardBorder },
+  planItemLeft: { flex: 1 },
+  planName: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: Colors.dark.text },
+  planDesc: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textMuted, marginTop: 4 },
+  planItemRight: { alignItems: "flex-end" },
+  planPrice: { fontFamily: "Inter_700Bold", fontSize: 18, color: Colors.dark.accentGreen },
+  planFreq: { fontFamily: "Inter_400Regular", fontSize: 11, color: Colors.dark.textMuted, marginTop: 2 },
+  comparisonCard: { backgroundColor: Colors.dark.card, borderRadius: 14, padding: 16, marginTop: 8, borderWidth: 1, borderColor: Colors.dark.accentGold + "30" },
 });
