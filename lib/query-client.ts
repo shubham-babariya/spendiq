@@ -6,13 +6,22 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
  * @returns {string} The API base URL
  */
 export function getApiUrl(): string {
-  let host = process.env.EXPO_PUBLIC_DOMAIN;
+  const host = process.env.EXPO_PUBLIC_DOMAIN;
 
   if (!host) {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      return `${window.location.origin}/`;
+    }
     throw new Error("EXPO_PUBLIC_DOMAIN is not set");
   }
 
-  let url = new URL(`https://${host}`);
+  let normalized = host;
+  if (!host.startsWith("http://") && !host.startsWith("https://")) {
+    const isLocalhost = host.startsWith("localhost:") || host.startsWith("127.0.0.1:");
+    normalized = `${isLocalhost ? "http" : "https"}://${host}`;
+  }
+
+  const url = new URL(normalized);
 
   return url.href;
 }

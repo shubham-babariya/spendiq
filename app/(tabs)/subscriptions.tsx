@@ -15,8 +15,8 @@ import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { subscriptionStorage, Subscription } from "@/lib/storage";
-import { PRELOADED_SUBSCRIPTIONS, PreloadedSubscription, SubscriptionPlan } from "@/lib/preloaded-data";
+import { subscriptionStorage, Subscription, cardStorage, Card } from "@/lib/storage";
+import { PRELOADED_SUBSCRIPTIONS, PreloadedSubscription, SubscriptionPlan, estimateYearlySubscriptionSavings } from "@/lib/preloaded-data";
 import { formatINR } from "@/lib/calculators";
 
 const CATEGORY_ICONS: Record<string, string> = {
@@ -33,12 +33,14 @@ const CATEGORY_ICONS: Record<string, string> = {
 export default function SubscriptionsScreen() {
   const insets = useSafeAreaInsets();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [cards, setCards] = useState<Card[]>([]);
   const [showAddFlow, setShowAddFlow] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadSubs = useCallback(async () => {
-    const s = await subscriptionStorage.getAll();
+    const [s, c] = await Promise.all([subscriptionStorage.getAll(), cardStorage.getAll()]);
     setSubscriptions(s);
+    setCards(c);
   }, []);
 
   useEffect(() => {
@@ -195,6 +197,7 @@ export default function SubscriptionsScreen() {
         visible={showAddFlow}
         onClose={() => setShowAddFlow(false)}
         existingSubs={subscriptions}
+        cards={cards}
         onAdd={async (sub) => {
           await subscriptionStorage.add(sub);
           setShowAddFlow(false);
@@ -238,11 +241,13 @@ function AddSubFlow({
   visible,
   onClose,
   existingSubs,
+  cards,
   onAdd,
 }: {
   visible: boolean;
   onClose: () => void;
   existingSubs: Subscription[];
+  cards: Card[];
   onAdd: (sub: Omit<Subscription, "id">) => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -269,6 +274,34 @@ function AddSubFlow({
   const alreadyAdded = useMemo(() => {
     return new Set(existingSubs.map((s) => s.name.toLowerCase()));
   }, [existingSubs]);
+
+  const bestCardHint = useMemo(() => {
+    if (!selectedSub || cards.length === 0) return null;
+    const mappedCategory = mapSubscriptionToCardCategory(selectedSub.category);
+    const ranked = [...cards].sort((a, b) => {
+      const aScore = a.categories.includes(mappedCategory) ? a.rewardPercent : a.rewardPercent * 0.4;
+      const bScore = b.categories.includes(mappedCategory) ? b.rewardPercent : b.rewardPercent * 0.4;
+      return bScore - aScore;
+    });
+    const best = ranked[0];
+    if (!best) return null;
+
+    const cheapestPlan = [...selectedSub.plans].sort((a, b) => {
+      const aMonthly = a.frequency === "yearly" ? a.amount / 12 : a.amount;
+      const bMonthly = b.frequency === "yearly" ? b.amount / 12 : b.amount;
+      return aMonthly - bMonthly;
+    })[0];
+    const monthlyAmount = cheapestPlan.frequency === "yearly" ? cheapestPlan.amount / 12 : cheapestPlan.amount;
+    const effectivePercent = best.categories.includes(mappedCategory) ? best.rewardPercent : best.rewardPercent * 0.4;
+    const estimatedReward = Math.round((monthlyAmount * effectivePercent) / 100);
+
+    return {
+      card: best,
+      mappedCategory,
+      estimatedReward,
+      effectivePercent: Math.round(effectivePercent * 10) / 10,
+    };
+  }, [selectedSub, cards]);
 
   const handleSelectSub = (sub: PreloadedSubscription) => {
     setSelectedSub(sub);
@@ -412,6 +445,7 @@ function AddSubFlow({
               {selectedSub.plans.map((plan) => {
                 const isYearly = plan.frequency === "yearly";
                 const monthlyEquiv = isYearly ? Math.round(plan.amount / 12) : plan.amount;
+                const planInsight = getPlanInsight(selectedSub.name, plan);
                 return (
                   <Pressable
                     key={plan.id}
@@ -421,6 +455,7 @@ function AddSubFlow({
                     <View style={styles.planItemLeft}>
                       <Text style={styles.planName}>{plan.name}</Text>
                       {plan.description && <Text style={styles.planDesc}>{plan.description}</Text>}
+                      {planInsight && <Text style={[styles.planDesc, { color: Colors.dark.accentGreen }]}>{planInsight}</Text>}
                     </View>
                     <View style={styles.planItemRight}>
                       <Text style={styles.planPrice}>{formatINR(plan.amount)}</Text>
@@ -439,6 +474,24 @@ function AddSubFlow({
                     <Text style={[styles.tipTitle, { fontSize: 13 }]}>Yearly vs Monthly</Text>
                   </View>
                   <ComparisonInfo plans={selectedSub.plans} />
+                </View>
+              )}
+
+              {bestCardHint && (
+                <View style={styles.comparisonCard}>
+                  <View style={styles.alertHeader}>
+                    <Ionicons name="card" size={16} color={Colors.dark.accentBlue} />
+                    <Text style={[styles.tipTitle, { fontSize: 13, color: Colors.dark.accentBlue }]}>
+                      Payment Optimization
+                    </Text>
+                  </View>
+                  <Text style={styles.alertText}>
+                    Use {bestCardHint.card.bank} {bestCardHint.card.name} for {selectedSub.name} payments.
+                    Estimated rewards: {formatINR(bestCardHint.estimatedReward)}/mo at ~{bestCardHint.effectivePercent}%.
+                  </Text>
+                  <Text style={styles.alertText}>
+                    Also check app-store, UPI, and wallet partner offers before yearly checkout.
+                  </Text>
                 </View>
               )}
             </ScrollView>
@@ -467,6 +520,26 @@ function ComparisonInfo({ plans }: { plans: SubscriptionPlan[] }) {
       Switching from monthly ({formatINR(cheapestMonthly.amount)}/mo = {formatINR(monthlyTotal)}/yr) to yearly ({formatINR(cheapestYearly.amount)}/yr) saves {formatINR(savings)} ({savingsPercent}% off)
     </Text>
   );
+}
+
+function mapSubscriptionToCardCategory(category: string): string {
+  const categoryMap: Record<string, string> = {
+    Streaming: "Entertainment",
+    Music: "Entertainment",
+    Cloud: "Utilities",
+    Productivity: "Shopping",
+    Telecom: "Utilities",
+    Fitness: "Entertainment",
+    Finance: "Shopping",
+  };
+  return categoryMap[category] || "Shopping";
+}
+
+function getPlanInsight(subscriptionName: string, plan: SubscriptionPlan): string | null {
+  if (plan.frequency !== "yearly") return null;
+  const savings = estimateYearlySubscriptionSavings(subscriptionName);
+  if (!savings) return null;
+  return `Can save ~${formatINR(savings.savings)}/yr (${savings.savingsPercent}% vs monthly).`;
 }
 
 function findDuplicateCategories(subs: Subscription[]): string[] {

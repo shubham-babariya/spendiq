@@ -140,6 +140,7 @@ export const spendingStorage = {
 export interface ExpenseProfile {
   categories: string[];
   monthlyBudget?: number;
+  monthlyCategorySpend?: Record<string, number>;
   updatedAt: string;
 }
 

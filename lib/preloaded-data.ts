@@ -568,7 +568,8 @@ export function generateSmartAlerts(
 
   const monthlySubs = subscriptions.filter((s) => s.frequency === "monthly" && s.amount >= 149);
   if (monthlySubs.length > 0) {
-    const saving = Math.round(monthlySubs[0].amount * 12 * 0.17 - monthlySubs[0].amount * 12 * 0.83);
+    const monthlyAnnual = monthlySubs[0].amount * 12;
+    const saving = Math.round(monthlyAnnual * 0.17);
     if (saving > 0) {
       alerts.push({
         id: "yearly_switch",
@@ -637,4 +638,137 @@ export function calculateDynamicIQ(params: {
 
   const total = breakdown.reduce((sum, b) => sum + b.score, 0);
   return { score: Math.min(100, Math.max(0, total)), breakdown };
+}
+
+export interface UserCardForInsights {
+  name: string;
+  bank: string;
+  categories: string[];
+  rewardPercent: number;
+}
+
+const SUBSCRIPTION_CATEGORY_CARD_MAP: Record<string, string[]> = {
+  Streaming: ["Entertainment", "Shopping"],
+  Music: ["Entertainment", "Shopping"],
+  Cloud: ["Utilities", "Shopping"],
+  Productivity: ["Shopping", "Utilities"],
+  Telecom: ["Utilities", "Shopping"],
+  Fitness: ["Entertainment", "Shopping"],
+  Finance: ["Shopping", "Utilities"],
+  Other: ["Shopping"],
+};
+
+function slugify(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function getCardMatchScore(card: UserCardForInsights, category: string): number {
+  return card.categories.includes(category) ? card.rewardPercent : card.rewardPercent * 0.4;
+}
+
+function findBestCardForCategory(cards: UserCardForInsights[], category: string): UserCardForInsights | null {
+  if (cards.length === 0) return null;
+  const sorted = [...cards].sort((a, b) => getCardMatchScore(b, category) - getCardMatchScore(a, category));
+  return sorted[0] || null;
+}
+
+function getSubscriptionCardCategory(subscriptionCategory: string): string {
+  const mapped = SUBSCRIPTION_CATEGORY_CARD_MAP[subscriptionCategory];
+  if (mapped?.length) return mapped[0];
+  return "Shopping";
+}
+
+export function estimateYearlySubscriptionSavings(subscriptionName: string): {
+  monthlyCost: number;
+  yearlyCost: number;
+  savings: number;
+  savingsPercent: number;
+} | null {
+  const matched = PRELOADED_SUBSCRIPTIONS.find(
+    (s) => s.name.toLowerCase() === subscriptionName.toLowerCase()
+  );
+  if (!matched) return null;
+
+  const monthlyPlans = matched.plans.filter((p) => p.frequency === "monthly");
+  const yearlyPlans = matched.plans.filter((p) => p.frequency === "yearly");
+  if (monthlyPlans.length === 0 || yearlyPlans.length === 0) return null;
+
+  const cheapestMonthly = [...monthlyPlans].sort((a, b) => a.amount - b.amount)[0];
+  const cheapestYearly = [...yearlyPlans].sort((a, b) => a.amount - b.amount)[0];
+  const monthlyCost = cheapestMonthly.amount * 12;
+  const yearlyCost = cheapestYearly.amount;
+  const savings = monthlyCost - yearlyCost;
+  if (savings <= 0) return null;
+
+  const savingsPercent = Math.round((savings / monthlyCost) * 100);
+  return {
+    monthlyCost,
+    yearlyCost,
+    savings,
+    savingsPercent,
+  };
+}
+
+export function generateBenefitAlerts(params: {
+  userCards: UserCardForInsights[];
+  subscriptions: { name: string; frequency: "monthly" | "yearly"; amount: number; category: string }[];
+  monthlyCategorySpend?: Record<string, number>;
+}): SmartAlert[] {
+  const alerts: SmartAlert[] = [];
+  const usedIds = new Set<string>();
+
+  const pushAlert = (alert: SmartAlert) => {
+    if (usedIds.has(alert.id)) return;
+    usedIds.add(alert.id);
+    alerts.push(alert);
+  };
+
+  for (const sub of params.subscriptions.slice(0, 3)) {
+    const cardCategory = getSubscriptionCardCategory(sub.category);
+    const bestCard = findBestCardForCategory(params.userCards, cardCategory);
+    if (bestCard) {
+      const monthlyAmount = sub.frequency === "yearly" ? sub.amount / 12 : sub.amount;
+      const estimatedReward = Math.round((monthlyAmount * getCardMatchScore(bestCard, cardCategory)) / 100);
+      pushAlert({
+        id: `sub_card_${slugify(sub.name)}`,
+        icon: "card-outline",
+        message: `Pay ${sub.name} via ${bestCard.bank} ${bestCard.name} for ~Rs ${estimatedReward}/mo rewards`,
+        type: "tip",
+        color: "#34C759",
+      });
+    }
+
+    if (sub.frequency === "monthly") {
+      const savings = estimateYearlySubscriptionSavings(sub.name);
+      if (savings) {
+        pushAlert({
+          id: `sub_save_${slugify(sub.name)}`,
+          icon: "swap-horizontal-outline",
+          message: `${sub.name}: yearly plan can save ~Rs ${savings.savings}/yr (${savings.savingsPercent}% off)`,
+          type: "tip",
+          color: "#D4AF37",
+        });
+      }
+    }
+  }
+
+  const spendEntries = Object.entries(params.monthlyCategorySpend || {})
+    .filter(([, amount]) => amount > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2);
+
+  for (const [category, amount] of spendEntries) {
+    const bestCard = findBestCardForCategory(params.userCards, category);
+    if (!bestCard) continue;
+    const estimatedReward = Math.round((amount * getCardMatchScore(bestCard, category)) / 100);
+    pushAlert({
+      id: `spend_best_${slugify(category)}`,
+      icon: "flash-outline",
+      message: `For ${category} spends, use ${bestCard.bank} ${bestCard.name} to get ~Rs ${estimatedReward}/mo`,
+      type: "info",
+      color: "#007AFF",
+    });
+  }
+
+  return alerts;
 }

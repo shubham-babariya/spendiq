@@ -14,7 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { cardStorage, Card, cashbackStorage, expenseProfileStorage, ExpenseProfile } from "@/lib/storage";
+import { cardStorage, Card, expenseProfileStorage, ExpenseProfile } from "@/lib/storage";
 import { formatINR } from "@/lib/calculators";
 import {
   BANKS,
@@ -37,6 +37,24 @@ const SPEND_AMOUNTS: Record<string, number> = {
   Utilities: 3000,
   Entertainment: 2000,
 };
+
+const REWARD_CATEGORY_MAP: Record<string, string> = {
+  Groceries: "Groceries",
+  Fuel: "Fuel",
+  Dining: "Dining",
+  Travel: "Travel",
+  Shopping: "Shopping",
+  Entertainment: "Entertainment",
+  Utilities: "Utilities",
+};
+
+function getCategorySpendAmount(category: SpendCategory, expenseProfile: ExpenseProfile | null): number {
+  const profileAmount = expenseProfile?.monthlyCategorySpend?.[category];
+  if (typeof profileAmount === "number" && profileAmount > 0) {
+    return profileAmount;
+  }
+  return SPEND_AMOUNTS[category] || 5000;
+}
 
 export default function OptimizeScreen() {
   const insets = useSafeAreaInsets();
@@ -68,26 +86,16 @@ export default function OptimizeScreen() {
     loadCards();
   };
 
-  const categoryMap: Record<string, string> = {
-    Groceries: "Groceries",
-    Fuel: "Fuel",
-    Dining: "Dining",
-    Travel: "Travel",
-    Shopping: "Shopping",
-    Entertainment: "Entertainment",
-    Utilities: "Utilities",
-  };
-
   const simulations = useMemo(() => {
     if (cards.length === 0) return [];
-    const amount = SPEND_AMOUNTS[selectedCategory] || 5000;
+    const amount = getCategorySpendAmount(selectedCategory, expenseProfile);
     return cards
       .map((card) => {
         const allBankCards = BANKS.flatMap((b) => b.cards);
         const preloaded = allBankCards.find((pc) => pc.name === card.name);
         let cashback = 0;
         if (preloaded) {
-          cashback = simulateReward(preloaded, categoryMap[selectedCategory] || selectedCategory, amount);
+          cashback = simulateReward(preloaded, REWARD_CATEGORY_MAP[selectedCategory] || selectedCategory, amount);
         } else {
           const matchesCategory = card.categories.includes(selectedCategory);
           cashback = (amount * (matchesCategory ? card.rewardPercent : card.rewardPercent * 0.5)) / 100;
@@ -95,7 +103,7 @@ export default function OptimizeScreen() {
         return { card, cashback: Math.round(cashback), amount };
       })
       .sort((a, b) => b.cashback - a.cashback);
-  }, [cards, selectedCategory]);
+  }, [cards, selectedCategory, expenseProfile]);
 
   const webTopInset = Platform.OS === "web" ? 67 : 0;
 
@@ -133,7 +141,7 @@ export default function OptimizeScreen() {
                 <Text style={styles.simTitle}>Best Card For This Spend</Text>
               </View>
               <Text style={styles.simSubtitle}>
-                Based on estimated {formatINR(SPEND_AMOUNTS[selectedCategory] || 5000)}/mo on {selectedCategory}
+                Based on estimated {formatINR(getCategorySpendAmount(selectedCategory, expenseProfile))}/mo on {selectedCategory}
               </Text>
               {simulations.map((sim, i) => (
                 <Animated.View key={sim.card.id} entering={FadeInDown.duration(300).delay(i * 60)}>

@@ -7,15 +7,47 @@ import {
   Pressable,
   Platform,
   RefreshControl,
+  Modal,
+  TextInput,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useRouter, useFocusEffect } from "expo-router";
 import Colors from "@/constants/colors";
-import { cardStorage, subscriptionStorage, cashbackStorage, Card, Subscription, expenseProfileStorage } from "@/lib/storage";
+import {
+  cardStorage,
+  subscriptionStorage,
+  cashbackStorage,
+  Card,
+  Subscription,
+  expenseProfileStorage,
+  setupStorage,
+  ExpenseProfile,
+  MERCHANT_CATEGORIES,
+} from "@/lib/storage";
 import { formatINR } from "@/lib/calculators";
-import { generateSmartAlerts, calculateDynamicIQ, SmartAlert } from "@/lib/preloaded-data";
+import {
+  generateSmartAlerts,
+  calculateDynamicIQ,
+  SmartAlert,
+  generateBenefitAlerts,
+} from "@/lib/preloaded-data";
+
+const PROFILE_CATEGORY_MAP: Record<string, string> = {
+  Groceries: "groceries",
+  Fuel: "fuel",
+  Dining: "dining",
+  Travel: "travel",
+  Shopping: "shopping",
+  Entertainment: "entertainment",
+  Utilities: "utilities",
+  Healthcare: "utilities",
+  Education: "shopping",
+  Insurance: "utilities",
+  Electronics: "shopping",
+  Fashion: "shopping",
+};
 
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
@@ -24,19 +56,24 @@ export default function DashboardScreen() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [totalCashback, setTotalCashback] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [hasProfile, setHasProfile] = useState(false);
+  const [expenseProfile, setExpenseProfile] = useState<ExpenseProfile | null>(null);
+  const [showSetupModal, setShowSetupModal] = useState(false);
 
   const loadData = useCallback(async () => {
-    const [c, s, cb, ep] = await Promise.all([
+    const [c, s, cb, ep, setupDone] = await Promise.all([
       cardStorage.getAll(),
       subscriptionStorage.getAll(),
       cashbackStorage.getTotal(),
       expenseProfileStorage.get(),
+      setupStorage.isDone(),
     ]);
     setCards(c);
     setSubscriptions(s);
     setTotalCashback(cb);
-    setHasProfile(!!ep);
+    setExpenseProfile(ep);
+
+    const hasMonthlySpend = !!ep?.monthlyCategorySpend && Object.values(ep.monthlyCategorySpend).some((amount) => amount > 0);
+    setShowSetupModal(!setupDone || !hasMonthlySpend);
   }, []);
 
   useFocusEffect(
@@ -51,8 +88,24 @@ export default function DashboardScreen() {
     setRefreshing(false);
   }, [loadData]);
 
+  const handleSaveExpenseProfile = useCallback(async (profile: ExpenseProfile) => {
+    await expenseProfileStorage.set(profile);
+    await setupStorage.markDone();
+    setExpenseProfile(profile);
+    setShowSetupModal(false);
+  }, []);
+
   const activeSubs = subscriptions.filter((s) => s.active);
   const monthlySubCost = activeSubs.reduce((sum, s) => sum + (s.frequency === "yearly" ? s.amount / 12 : s.amount), 0);
+  const monthlyExpenseBudget = expenseProfile?.monthlyCategorySpend
+    ? Object.values(expenseProfile.monthlyCategorySpend).reduce((sum, amount) => sum + amount, 0)
+    : 0;
+  const topExpense = expenseProfile?.monthlyCategorySpend
+    ? Object.entries(expenseProfile.monthlyCategorySpend).sort((a, b) => b[1] - a[1])[0]
+    : null;
+  const setupRequired = !expenseProfile?.monthlyCategorySpend || Object.values(expenseProfile.monthlyCategorySpend).every((amount) => amount <= 0);
+
+  const hasProfile = !!expenseProfile;
 
   const iqResult = useMemo(() => {
     const streamingSubs = activeSubs.filter((s) => s.category === "Streaming");
@@ -73,12 +126,30 @@ export default function DashboardScreen() {
   }, [cards, activeSubs, totalCashback, hasProfile]);
 
   const alerts = useMemo(() => {
-    return generateSmartAlerts(
+    const smartAlerts = generateSmartAlerts(
       cards.map((c) => ({ name: c.name, bank: c.bank, categories: c.categories })),
       activeSubs.map((s) => ({ name: s.name, frequency: s.frequency, amount: s.amount, category: s.category })),
       totalCashback
     );
-  }, [cards, activeSubs, totalCashback]);
+
+    const benefitAlerts = generateBenefitAlerts({
+      userCards: cards.map((c) => ({
+        name: c.name,
+        bank: c.bank,
+        categories: c.categories,
+        rewardPercent: c.rewardPercent,
+      })),
+      subscriptions: activeSubs.map((s) => ({
+        name: s.name,
+        frequency: s.frequency,
+        amount: s.amount,
+        category: s.category,
+      })),
+      monthlyCategorySpend: expenseProfile?.monthlyCategorySpend,
+    });
+
+    return [...benefitAlerts, ...smartAlerts];
+  }, [cards, activeSubs, totalCashback, expenseProfile]);
 
   const getScoreColor = (score: number) => {
     if (score >= 80) return Colors.dark.accentGreen;
@@ -185,6 +256,25 @@ export default function DashboardScreen() {
           </View>
         </Animated.View>
 
+        {monthlyExpenseBudget > 0 && (
+          <Animated.View entering={FadeInDown.duration(500).delay(550)} style={styles.summaryCard}>
+            <Text style={styles.sectionTitle}>Expense Baseline</Text>
+            <View style={styles.summaryRow}>
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryLabel}>Budgeted Spend</Text>
+                <Text style={styles.summaryValue}>{formatINR(Math.round(monthlyExpenseBudget))}/mo</Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryLabel}>Top Category</Text>
+                <Text style={[styles.summaryValue, { color: Colors.dark.accentBlue }]}>
+                  {topExpense ? `${topExpense[0]} (${formatINR(Math.round(topExpense[1]))})` : "--"}
+                </Text>
+              </View>
+            </View>
+          </Animated.View>
+        )}
+
         {totalCashback >= 5000 && (
           <Animated.View entering={FadeInDown.duration(500).delay(600)} style={styles.allocationCard}>
             <View style={styles.allocationHeader}>
@@ -222,9 +312,21 @@ export default function DashboardScreen() {
             <QuickAction icon="repeat" label="Add Sub" color={Colors.dark.accentGreen} onPress={() => router.push("/(tabs)/subscriptions")} />
             <QuickAction icon="calculator" label="EMI Calc" color={Colors.dark.accentOrange} onPress={() => router.push("/(tabs)/calculators")} />
             <QuickAction icon="trending-up" label="View IPO" color={Colors.dark.accentPurple} onPress={() => router.push("/(tabs)/ipo")} />
+            <QuickAction icon="chatbubble-ellipses" label="AI Chat" color={Colors.dark.accentGold} onPress={() => router.push("/ai-assistant")} />
+            <QuickAction icon="wallet" label="Set Budget" color={Colors.dark.accentBlue} onPress={() => setShowSetupModal(true)} />
           </View>
         </Animated.View>
       </ScrollView>
+
+      <ExpenseSetupModal
+        visible={showSetupModal}
+        initialSpend={expenseProfile?.monthlyCategorySpend}
+        canDismiss={!setupRequired}
+        onClose={() => {
+          if (!setupRequired) setShowSetupModal(false);
+        }}
+        onSave={handleSaveExpenseProfile}
+      />
     </View>
   );
 }
@@ -263,6 +365,137 @@ function QuickAction({ icon, label, color, onPress }: { icon: string; label: str
   );
 }
 
+function ExpenseSetupModal({
+  visible,
+  onClose,
+  onSave,
+  initialSpend,
+  canDismiss,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSave: (profile: ExpenseProfile) => Promise<void>;
+  initialSpend?: Record<string, number>;
+  canDismiss: boolean;
+}) {
+  const insets = useSafeAreaInsets();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    const next: Record<string, string> = {};
+    for (const category of MERCHANT_CATEGORIES) {
+      const existing = initialSpend?.[category];
+      next[category] = existing && existing > 0 ? String(existing) : "";
+    }
+    setValues(next);
+    setError(null);
+  }, [visible, initialSpend]);
+
+  const total = useMemo(() => {
+    return MERCHANT_CATEGORIES.reduce((sum, category) => {
+      const n = Number(values[category] || 0);
+      return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+    }, 0);
+  }, [values]);
+
+  const handleSave = async () => {
+    const monthlyCategorySpend: Record<string, number> = {};
+    for (const category of MERCHANT_CATEGORIES) {
+      const n = Number(values[category] || 0);
+      if (Number.isFinite(n) && n > 0) {
+        monthlyCategorySpend[category] = Math.round(n);
+      }
+    }
+
+    if (Object.keys(monthlyCategorySpend).length === 0) {
+      setError("Add at least one monthly expense to continue.");
+      return;
+    }
+
+    const categories = Array.from(
+      new Set(
+        Object.keys(monthlyCategorySpend)
+          .map((category) => PROFILE_CATEGORY_MAP[category])
+          .filter(Boolean)
+      )
+    );
+
+    const profile: ExpenseProfile = {
+      categories: categories.length > 0 ? categories : ["shopping"],
+      monthlyBudget: Object.values(monthlyCategorySpend).reduce((sum, amount) => sum + amount, 0),
+      monthlyCategorySpend,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setSaving(true);
+    try {
+      await onSave(profile);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.modalContent, { paddingBottom: insets.bottom + 20 }]}>
+          <View style={styles.modalHeader}>
+            <Pressable onPress={canDismiss ? onClose : undefined} hitSlop={10} disabled={!canDismiss}>
+              <Ionicons name={canDismiss ? "close" : "lock-closed"} size={24} color={Colors.dark.text} />
+            </Pressable>
+            <Text style={styles.modalTitle}>Monthly Expense Setup</Text>
+            <View style={{ width: 24 }} />
+          </View>
+
+          <Text style={styles.setupIntro}>
+            Tell us your monthly expenses across categories. We use this to give smarter savings tips.
+          </Text>
+
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.setupFields}>
+            {MERCHANT_CATEGORIES.map((category) => (
+              <View key={category} style={styles.setupFieldRow}>
+                <Text style={styles.setupFieldLabel}>{category}</Text>
+                <View style={styles.setupInputWrap}>
+                  <Text style={styles.setupInputPrefix}>Rs</Text>
+                  <TextInput
+                    style={styles.setupInput}
+                    keyboardType="numeric"
+                    value={values[category] ?? ""}
+                    onChangeText={(text) => {
+                      const safe = text.replace(/[^0-9]/g, "");
+                      setValues((prev) => ({ ...prev, [category]: safe }));
+                    }}
+                    placeholder="0"
+                    placeholderTextColor={Colors.dark.textMuted}
+                  />
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+
+          <View style={styles.setupFooter}>
+            <View>
+              <Text style={styles.setupTotalLabel}>Total Monthly Spend</Text>
+              <Text style={styles.setupTotalValue}>{formatINR(Math.round(total))}</Text>
+              {error && <Text style={styles.setupErrorText}>{error}</Text>}
+            </View>
+            <Pressable
+              onPress={handleSave}
+              style={({ pressed }) => [styles.setupSaveButton, pressed && styles.pressed, saving && { opacity: 0.6 }]}
+              disabled={saving}
+            >
+              <Text style={styles.setupSaveText}>{saving ? "Saving..." : "Save"}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.dark.background },
   scrollContent: { paddingHorizontal: 20, paddingTop: 16 },
@@ -296,7 +529,7 @@ const styles = StyleSheet.create({
   summaryRow: { flexDirection: "row", alignItems: "center" },
   summaryItem: { flex: 1, alignItems: "center" },
   summaryLabel: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textMuted, marginBottom: 6 },
-  summaryValue: { fontFamily: "Inter_600SemiBold", fontSize: 18, color: Colors.dark.text },
+  summaryValue: { fontFamily: "Inter_600SemiBold", fontSize: 18, color: Colors.dark.text, textAlign: "center" },
   summaryDivider: { width: 1, height: 40, backgroundColor: Colors.dark.border },
   allocationCard: { backgroundColor: Colors.dark.card, borderRadius: 16, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: Colors.dark.accentGold + "30" },
   allocationHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
@@ -313,4 +546,21 @@ const styles = StyleSheet.create({
   actionIcon: { width: 44, height: 44, borderRadius: 12, justifyContent: "center", alignItems: "center", marginBottom: 8 },
   actionLabel: { fontFamily: "Inter_500Medium", fontSize: 13, color: Colors.dark.textSecondary },
   pressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end" },
+  modalContent: { backgroundColor: Colors.dark.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: "92%" },
+  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 },
+  modalTitle: { fontFamily: "Inter_700Bold", fontSize: 20, color: Colors.dark.text, flex: 1, textAlign: "center" },
+  setupIntro: { fontFamily: "Inter_400Regular", fontSize: 13, color: Colors.dark.textMuted, marginBottom: 16, lineHeight: 19 },
+  setupFields: { paddingBottom: 8, gap: 10 },
+  setupFieldRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: Colors.dark.card, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: Colors.dark.cardBorder },
+  setupFieldLabel: { fontFamily: "Inter_500Medium", fontSize: 14, color: Colors.dark.textSecondary, flex: 1 },
+  setupInputWrap: { flexDirection: "row", alignItems: "center", minWidth: 120, justifyContent: "flex-end" },
+  setupInputPrefix: { fontFamily: "Inter_500Medium", fontSize: 14, color: Colors.dark.textMuted, marginRight: 6 },
+  setupInput: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: Colors.dark.text, minWidth: 90, textAlign: "right", padding: 0 },
+  setupFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 14 },
+  setupTotalLabel: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.textMuted },
+  setupTotalValue: { fontFamily: "Inter_700Bold", fontSize: 18, color: Colors.dark.accentBlue, marginTop: 4 },
+  setupErrorText: { fontFamily: "Inter_400Regular", fontSize: 12, color: Colors.dark.accentRed, marginTop: 6 },
+  setupSaveButton: { backgroundColor: Colors.dark.text, borderRadius: 12, paddingHorizontal: 22, paddingVertical: 12 },
+  setupSaveText: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: Colors.dark.background },
 });

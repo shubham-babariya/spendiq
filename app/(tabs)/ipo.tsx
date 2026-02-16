@@ -13,7 +13,6 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { SAMPLE_IPOS, calculateListingProbability, IPOData } from "@/lib/ipo-data";
-import { formatINR } from "@/lib/calculators";
 
 type FilterType = "all" | "Open" | "Upcoming" | "Listed" | "Closed";
 
